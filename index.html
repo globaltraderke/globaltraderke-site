@@ -3,124 +3,54 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Global Trader KE</title>
 <style>
-body{margin:0;font-family:Arial;background:#0b1220;color:#fff;text-align:center;padding:20px}
-h1{color:#00e676}.card{background:#16213a;border-radius:16px;padding:18px;margin:14px auto;max-width:430px}
-button{background:#ff444f;color:#fff;border:0;padding:14px;border-radius:12px;font-size:16px;font-weight:bold;width:100%;margin:6px 0}
-.green{background:#00b36b}input,select{width:92%;padding:12px;margin:6px 0;border-radius:10px;border:0;font-size:16px}
-#log{text-align:left;font-size:13px;white-space:pre-wrap;max-height:220px;overflow:auto}
-small{color:#aab}label{display:block;text-align:left;font-size:13px;color:#cbd5e1}
+body{font-family:Arial;background:#0b1220;color:#fff;text-align:center;padding:30px}
+button{background:#ff444f;color:#fff;border:0;padding:16px 28px;border-radius:10px;font-size:18px}
+.card{background:#16213a;padding:20px;border-radius:14px;margin:20px auto;max-width:520px;text-align:left;word-break:break-word}
+.green{color:#2ecc71}
 </style></head><body>
-<h1>Global Trader KE</h1><p>Over / Under Bots for Deriv</p>
-<div class="card">
-<p id="status">Not connected</p>
+<h1>Global Trader <span class="green">KE</span></h1>
+<p>Trade Deriv markets</p>
 <button onclick="login()">Login with Deriv</button>
-<label>Account</label><select id="account"></select>
-<p id="balance"></p>
-</div>
-<div class="card">
-<h3>Over 2 / Under 7 Bot</h3>
-<label>Contract</label>
-<select id="type"><option value="DIGITOVER|2">Over 2</option><option value="DIGITUNDER|7">Under 7</option></select>
-<label>Stake USD</label><input id="stake" type="number" value="0.35" step="0.01" min="0.35">
-<label>Number of trades</label><input id="count" type="number" value="5" min="1" max="100">
-<button class="green" id="runBtn" onclick="runBot()">Run Bot</button>
-<button onclick="stopBot()">Stop Bot</button>
-<p><small>Start with DEMO account. Trading is risky, no bot guarantees profit.</small></p>
-<div id="log"></div>
-</div>
+<div id="out" class="card">Not logged in</div>
 <script>
-const APP_ID="35lXiSuMw5R6IVRif9Ixt";
-let accounts=[],ws=null,running=false,left=0,req=1;
-const $=id=>document.getElementById(id);
-function log(m){$("log").textContent+=m+"\n";$("log").scrollTop=99999}
-function b64u(a){return btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+const CLIENT_ID="351XiSuMw5R6IVRif9Ixt";
+const REDIRECT="https://globaltraderke.github.io/globaltraderke-site/";
+const out=document.getElementById("out");
+function rand(n){const c="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";let s="";crypto.getRandomValues(new Uint8Array(n)).forEach(x=>s+=c[x%c.length]);return s}
 async function login(){
- const v=b64u(crypto.getRandomValues(new Uint8Array(32)));
- const c=b64u(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)));
- const s=b64u(crypto.getRandomValues(new Uint8Array(16)));
- sessionStorage.setItem("verifier",v);sessionStorage.setItem("state",s);
+ const verifier=rand(64),state=rand(32);
+ sessionStorage.setItem("verifier",verifier);
+ sessionStorage.setItem("state",state);
+ const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier));
+ const challenge=btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
  const u=new URL("https://auth.deriv.com/oauth2/auth");
- u.search=new URLSearchParams({response_type:"code",client_id:APP_ID,redirect_uri:location.origin,scope:"trade account_manage",state:s,code_challenge:c,code_challenge_method:"S256"});
+ u.searchParams.set("response_type","code");
+ u.searchParams.set("client_id",CLIENT_ID);
+ u.searchParams.set("redirect_uri",REDIRECT);
+ u.searchParams.set("scope","trade account_manage");
+ u.searchParams.set("state",state);
+ u.searchParams.set("code_challenge",challenge);
+ u.searchParams.set("code_challenge_method","S256");
  location.href=u;
 }
-async function api(path,method="GET"){
- const r=await fetch("https://api.derivws.com"+path,{method,headers:{Authorization:"Bearer "+sessionStorage.getItem("token"),"Deriv-App-ID":APP_ID}});
- const d=await r.json(); if(!r.ok) throw new Error(JSON.stringify(d)); return d;
+async function callback(){
+ const p=new URLSearchParams(location.search);
+ if(p.get("error")){out.textContent="Login error: "+p.get("error");return}
+ const code=p.get("code"); if(!code)return;
+ if(p.get("state")!==sessionStorage.getItem("state")){out.textContent="State mismatch, try login again";return}
+ out.textContent="Logging in...";
+ const r=await fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code:code,redirect_uri:REDIRECT,code_verifier:sessionStorage.getItem("verifier")})});
+ const t=await r.json();
+ if(!t.access_token){out.textContent="Token error: "+JSON.stringify(t);return}
+ sessionStorage.setItem("token",t.access_token);
+ history.replaceState({},"",REDIRECT);
+ loadAccounts();
 }
 async function loadAccounts(){
- try{
-  const d=await api("/trading/v1/options/accounts");
-  accounts=d.data||d.accounts||d||[];
-  $("account").innerHTML="";
-  accounts.forEach((a,i)=>{
-   const id=a.account_id||a.id||a.loginid;
-   const type=a.account_type||a.type||(a.is_demo?"demo":"real");
-   const o=document.createElement("option");o.value=i;
-   o.textContent=type.toUpperCase()+" "+id+" - "+(a.balance??"")+" "+(a.currency||"USD");
-   $("account").appendChild(o);
-   if(type==="demo") $("account").value=i;
-  });
-  $("status").textContent="Connected to Deriv ✅";
-  log("Accounts loaded: "+accounts.length);
- }catch(e){$("status").textContent="Account error";log(e.message)}
+ const token=sessionStorage.getItem("token"); if(!token)return;
+ const r=await fetch("https://api.derivws.com/trading/v1/options/accounts",{headers:{Authorization:"Bearer "+token}});
+ const d=await r.json();
+ out.innerHTML="<b class='green'>Logged in ✅</b><pre>"+JSON.stringify(d,null,2)+"</pre>";
 }
-function selected(){return accounts[+$("account").value]}
-async function connectWS(){
- const a=selected(); const id=a.account_id||a.id||a.loginid;
- const d=await api("/trading/v1/options/accounts/"+encodeURIComponent(id)+"/otp","POST");
- const url=(d.data&&d.data.url)||d.url;
- return new Promise((res,rej)=>{
-  ws=new WebSocket(url);
-  ws.onopen=()=>res();
-  ws.onerror=()=>rej(new Error("WebSocket failed"));
-  ws.onmessage=e=>onMsg(JSON.parse(e.data));
- });
-}
-function send(o){o.req_id=req++;ws.send(JSON.stringify(o))}
-function trade(){
- if(!running||left<=0){running=false;log("Bot finished.");return}
- left--;
- const [ct,barrier]=$("type").value.split("|");
- const stake=parseFloat($("stake").value);
- const a=selected();
- log("Placing "+ct+" barrier "+barrier+" stake "+stake+" ...");
- send({buy:1,price:stake,parameters:{amount:stake,basis:"stake",contract_type:ct,currency:a.currency||"USD",duration:1,duration_unit:"t",underlying_symbol:"R_100",barrier:barrier}});
-}
-function onMsg(d){
- if(d.error){log("Error: "+d.error.message);running=false;return}
- if(d.msg_type==="buy"&&d.buy){
-  log("Trade placed ✅ Contract "+d.buy.contract_id+" Payout "+d.buy.payout);
-  send({proposal_open_contract:1,contract_id:d.buy.contract_id,subscribe:1});
- }
- if(d.msg_type==="proposal_open_contract"&&d.proposal_open_contract){
-  const c=d.proposal_open_contract;
-  if(c.is_sold){
-   log("Result: "+c.status+" Profit "+c.profit);
-   send({forget_all:"proposal_open_contract"});
-   setTimeout(trade,800);
-  }
- }
-}
-async function runBot(){
- if(!sessionStorage.getItem("token")){alert("Login first");return}
- if(!accounts.length){await loadAccounts()}
- const a=selected(); const type=a.account_type||a.type||(a.is_demo?"demo":"real");
- if(type!=="demo"&&!confirm("This is REAL account. Continue?"))return;
- running=true;left=parseInt($("count").value);
- try{log("Connecting trading socket...");await connectWS();log("Trading socket connected ✅");trade()}
- catch(e){log("Connect error: "+e.message);running=false}
-}
-function stopBot(){running=false;left=0;log("Bot stopped by user.")}
-(async()=>{
- const p=new URLSearchParams(location.search);
- if(p.get("code")){
-  $("status").textContent="Connecting to Deriv...";
-  const r=await fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:APP_ID,code:p.get("code"),code_verifier:sessionStorage.getItem("verifier")||"",redirect_uri:location.origin})});
-  const d=await r.json();
-  if(d.access_token){sessionStorage.setItem("token",d.access_token);history.replaceState({},"",location.pathname)}
-  else{$("status").textContent="Login error: "+JSON.stringify(d);return}
- }
- if(sessionStorage.getItem("token")) loadAccounts();
-})();
+callback(); loadAccounts();
 </script></body></html>
-
