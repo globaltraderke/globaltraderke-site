@@ -1,99 +1,29 @@
-<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>GlobalTrader KE</title>
-<style>body{font-family:Arial;background:#0b1220;color:#fff;margin:0;padding:16px}.card{background:#16213a;padding:16px;border-radius:14px;margin:12px 0}button{width:100%;padding:15px;border:0;border-radius:10px;font-size:17px;font-weight:bold;margin:6px 0}.login{background:#ff444f;color:#fff}.rise{background:#00a86b;color:#fff}.fall{background:#d32f2f;color:#fff}.start{background:#2962ff;color:#fff}.stop{background:#ff9100}button:disabled{opacity:.45}select,input{width:100%;padding:13px;font-size:16px;border-radius:9px;border:0;margin:6px 0;box-sizing:border-box}.green{color:#2ee66b}.red{color:#ff5252}.big{font-size:26px;font-weight:bold}pre{white-space:pre-wrap}</style></head><body>
-<h2>GlobalTrader KE</h2><button class="login" onclick="login()">Login with Deriv</button>
-<div class="card" id="dash" style="display:none">Account<select id="acc" onchange="pick()"></select><div class="big" id="bal">-</div><div id="accid"></div><div id="stats">Trades: 0 | Wins: 0 | Losses: 0 | Profit: $0.00</div></div>
-<div class="card" id="trade" style="display:none">Market<select id="sym" onchange="connect()"><option value="R_100">Volatility 100</option><option value="R_75">Volatility 75</option><option value="R_50">Volatility 50</option><option value="R_25">Volatility 25</option><option value="R_10">Volatility 10</option></select><div class="big" id="price">Price: -</div>Stake USD<input id="stake" type="number" value="1" step="0.01">Duration ticks<input id="dur" type="number" value="5"><button class="rise" id="btnRise" onclick="buy('CALL')">▲ RISE</button><button class="fall" id="btnFall" onclick="buy('PUT')">▼ FALL</button></div>
-<div class="card" id="botcard" style="display:none"><div class="big">🤖 Auto Bot</div>Direction<select id="botDir"><option value="CALL">Always RISE</option><option value="PUT">Always FALL</option><option value="ALT">Alternate</option></select>Martingale (1=off)<input id="marti" type="number" value="1" step="0.1">Max trades<input id="maxTrades" type="number" value="10">Take profit $<input id="tp" type="number" value="5">Stop loss $<input id="sl" type="number" value="5"><button class="start" id="btnStart" onclick="startBot()">▶ START BOT</button><button class="stop" id="btnStop" onclick="stopBot('Stopped by you')" disabled>■ STOP BOT</button><div id="botStatus">Bot: OFF</div></div>
-<div class="card"><div class="big" id="result">No trade yet</div><pre id="out">Not logged in</pre></div>
 <script>
-const CLIENT_ID="35lXiSuMw5R6IVRif9Ixt",REDIRECT="https://globaltraderke.github.io/globaltraderke-site/";
-const out=document.getElementById("out"),result=document.getElementById("result");
-let accounts=[],current=null,ws=null,pending=null,trades=0,wins=0,losses=0,totalProfit=0,counted={};
-let botOn=false,botTrades=0,botProfit=0,botStake=1,lastDir="PUT",botTimer=null;
-function rnd(n){let a=new Uint8Array(n);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"")}
-async function login(){const v=rnd(48),s=rnd(16);sessionStorage.setItem("verifier",v);sessionStorage.setItem("state",s);
-const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));
-const c=btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
-const u=new URL("https://auth.deriv.com/oauth2/auth");u.searchParams.set("response_type","code");
-u.searchParams.set("client_id",CLIENT_ID);u.searchParams.set("redirect_uri",REDIRECT);
-u.searchParams.set("scope","trade account_manage");u.searchParams.set("state",s);
-u.searchParams.set("code_challenge",c);u.searchParams.set("code_challenge_method","S256");location.href=u}
-</script>
-<script>
-async function callback(){const p=new URLSearchParams(location.search);
-if(p.get("error")){out.textContent="Login error: "+p.get("error_description");return}
-const code=p.get("code");if(!code)return;
-if(p.get("state")!==sessionStorage.getItem("state")){out.textContent="State mismatch";return}
-out.textContent="Logging in...";
-const r=await fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code:code,redirect_uri:REDIRECT,code_verifier:sessionStorage.getItem("verifier")})});
-const t=await r.json();if(!t.access_token){out.textContent="Token error: "+JSON.stringify(t);return}
-sessionStorage.setItem("token",t.access_token);history.replaceState({},"",REDIRECT);loadAccounts()}
-function headers(){return{"Authorization":"Bearer "+sessionStorage.getItem("token"),"Deriv-App-ID":CLIENT_ID}}
-async function loadAccounts(){if(!sessionStorage.getItem("token"))return;
-const r=await fetch("https://api.derivws.com/trading/v1/options/accounts",{headers:headers()});
-const d=await r.json();accounts=d.data||d.accounts||[];
-if(!accounts.length){out.textContent=JSON.stringify(d,null,2);return}
-const sel=document.getElementById("acc");sel.innerHTML="";
-accounts.forEach((a,i)=>{let o=document.createElement("option");o.value=i;o.textContent=a.account_type.toUpperCase()+" - "+a.account_id;sel.appendChild(o)});
-let di=accounts.findIndex(a=>a.account_type==="demo");sel.value=di>=0?di:0;
-document.getElementById("dash").style.display="block";document.getElementById("trade").style.display="block";
-document.getElementById("botcard").style.display="block";
-out.innerHTML="<b class='green'>Logged in ✅ Demo first</b>";pick()}
-function pick(){current=accounts[document.getElementById("acc").value];
-document.getElementById("bal").textContent="$"+Number(current.balance).toFixed(2);
-document.getElementById("accid").textContent=current.account_id+" ("+current.account_type+")";connect()}
-function setBtns(on){document.getElementById("btnRise").disabled=!on;document.getElementById("btnFall").disabled=!on}
-function stats(){document.getElementById("stats").textContent="Trades: "+trades+" | Wins: "+wins+" | Losses: "+losses+" | Profit: $"+totalProfit.toFixed(2)}
-function botMsg(){document.getElementById("botStatus").textContent="Bot: "+(botOn?"RUNNING":"OFF")+" | Trades: "+botTrades+" | Profit: $"+botProfit.toFixed(2)+" | Next stake: $"+botStake.toFixed(2)}
-function startBot(){if(current.account_type!=="demo"&&!confirm("REAL account! Bot trades real money?"))return;
-botOn=true;botTrades=0;botProfit=0;botStake=Number(document.getElementById("stake").value);
-document.getElementById("btnStart").disabled=true;document.getElementById("btnStop").disabled=false;botMsg();botTrade()}
-function stopBot(reason){botOn=false;clearTimeout(botTimer);
-document.getElementById("btnStart").disabled=false;document.getElementById("btnStop").disabled=true;
-document.getElementById("botStatus").textContent="Bot: OFF - "+reason+" | Trades: "+botTrades+" | Profit: $"+botProfit.toFixed(2)}
-function botTrade(){if(!botOn)return;let dir=document.getElementById("botDir").value;
-if(dir==="ALT")dir=lastDir==="CALL"?"PUT":"CALL";lastDir=dir;buy(dir,botStake)}
-function afterTrade(profit){if(!botOn)return;botTrades++;botProfit+=profit;
-const base=Number(document.getElementById("stake").value),marti=Number(document.getElementById("marti").value);
-botStake=profit>0?base:Math.round(botStake*marti*100)/100;botMsg();
-if(botTrades>=Number(document.getElementById("maxTrades").value)){stopBot("Max trades reached");return}
-if(botProfit>=Number(document.getElementById("tp").value)){stopBot("Take profit 🎉");return}
-if(botProfit<=-Number(document.getElementById("sl").value)){stopBot("Stop loss hit");return}
-botTimer=setTimeout(botTrade,2000)}
-</script>
-<script>
-async function connect(){if(!current)return;if(ws)ws.close();
-document.getElementById("price").textContent="Connecting...";
-const r=await fetch("https://api.derivws.com/trading/v1/options/accounts/"+current.account_id+"/otp",{method:"POST",headers:headers()});
-const d=await r.json(),url=(d.data&&d.data.url)||d.url;
-if(!url){out.textContent="OTP error: "+JSON.stringify(d);return}
-ws=new WebSocket(url);
-ws.onopen=()=>{ws.send(JSON.stringify({ticks:document.getElementById("sym").value,subscribe:1}));
-ws.send(JSON.stringify({balance:1,subscribe:1}))};
-ws.onmessage=e=>{const m=JSON.parse(e.data);
-if(m.tick)document.getElementById("price").textContent="Price: "+m.tick.quote;
-if(m.balance)document.getElementById("bal").textContent="$"+Number(m.balance.balance).toFixed(2);
-if(m.proposal&&pending){ws.send(JSON.stringify({buy:m.proposal.id,price:m.proposal.ask_price}));result.textContent="Buying...";pending=null}
-if(m.buy){result.textContent="⏳ Trade running...";
-out.textContent="Contract: "+m.buy.contract_id+"\nPaid: $"+m.buy.buy_price+"\nPayout if win: $"+m.buy.payout;
-ws.send(JSON.stringify({proposal_open_contract:1,contract_id:m.buy.contract_id,subscribe:1}))}
-if(m.proposal_open_contract){const c=m.proposal_open_contract;
-const entry=c.entry_tick_display_value||c.entry_spot_display_value||c.entry_tick||"-";
-const exit=c.exit_tick_display_value||c.current_spot_display_value||c.exit_tick||c.current_spot||"-";
-let txt="Contract: "+c.contract_id+"\nEntry: "+entry+"\nCurrent/Exit: "+exit+"\nPaid: $"+c.buy_price+"\nPayout: $"+c.payout;
-if(c.is_sold){const profit=Number(c.profit);
-if(!counted[c.contract_id]){counted[c.contract_id]=1;trades++;totalProfit+=profit;
-if(profit>0)wins++;else losses++;stats();
-result.innerHTML=profit>0?"<span class='green'>✅ WIN +$"+profit.toFixed(2)+"</span>":"<span class='red'>❌ LOSS -$"+Math.abs(profit).toFixed(2)+"</span>";
-out.textContent=txt+"\nProfit: $"+profit.toFixed(2);setBtns(true);afterTrade(profit)}}
-else{result.innerHTML="⏳ Running... "+(Number(c.profit)>=0?"<span class='green'>+$"+Number(c.profit).toFixed(2)+"</span>":"<span class='red'>-$"+Math.abs(Number(c.profit)).toFixed(2)+"</span>");
-out.textContent=txt}}
-if(m.error){result.innerHTML="<span class='red'>❌ Error</span>";out.textContent=m.error.message;
-setBtns(true);pending=null;if(botOn)stopBot("Error: "+m.error.message)}};
-ws.onerror=()=>out.textContent="WebSocket error"}
-function buy(type,stakeOverride){if(!ws||ws.readyState!==1){out.textContent="Not connected, wait...";return}
-if(!botOn&&current.account_type!=="demo"&&!confirm("REAL account! Trade real money?"))return;
+let dBotOn=false,dBotTrades=0,dBotProfit=0,dBotStake=1,dTimer=null;
+const d=document.createElement("div");d.className="card";d.id="digitcard";d.style.display="none";
+d.innerHTML=`<div class="big">🔢 Digits</div>
+Digit (for Over/Under/Matches/Differs)<input id="barrier" type="number" value="5" min="0" max="9">
+<button class="rise" onclick="buyDigit('DIGITEVEN')">EVEN</button>
+<button class="fall" onclick="buyDigit('DIGITODD')">ODD</button>
+<button class="rise" onclick="buyDigit('DIGITOVER')">OVER</button>
+<button class="fall" onclick="buyDigit('DIGITUNDER')">UNDER</button>
+<button class="start" onclick="buyDigit('DIGITMATCH')">MATCHES</button>
+<button class="stop" onclick="buyDigit('DIGITDIFF')">DIFFERS</button>
+<div class="big">🤖 Digit Bot</div>
+Type<select id="dType"><option value="DIGITEVEN">EVEN</option><option value="DIGITODD">ODD</option>
+<option value="DIGITOVER">OVER</option><option value="DIGITUNDER">UNDER</option>
+<option value="DIGITMATCH">MATCHES</option><option value="DIGITDIFF">DIFFERS</option></select>
+Martingale (1=off)<input id="dMarti" type="number" value="1" step="0.1">
+Max trades<input id="dMax" type="number" value="10">
+Take profit $<input id="dTp" type="number" value="5">
+Stop loss $<input id="dSl" type="number" value="5">
+<button class="start" id="dStart" onclick="startDBot()">▶ START DIGIT BOT</button>
+<button class="stop" id="dStop" onclick="stopDBot('Stopped by you')" disabled>■ STOP DIGIT BOT</button>
+<div id="dStatus">Digit Bot: OFF</div>`;
+document.body.insertBefore(d,document.getElementById("botcard"));
+setInterval(()=>{if(current)d.style.display="block"},1000);
+function buyDigit(type,stakeOverride){
+if(!ws||ws.readyState!==1){out.textContent="Not connected, wait...";return}
+if(!dBotOn&&current.account_type!=="demo"&&!confirm("REAL account! Trade real money?"))return;
 pending=type;setBtns(false);result.textContent="Getting price...";
-ws.send(JSON.stringify({proposal:1,amount:stakeOverride||Number(document.getElementById("stake").value),basis:"stake",contract_type:type,currency:"USD",duration:Number(document.getElementById("dur").value),duration_unit:"t",underlying_symbol:document.getElementById("sym").value}))}
-callback();loadAccounts();
-</script></body></html>
+let req={proposal:1,amount:stakeOverride||Number(document.getElementById("stake").value),basis:"stake",contract_type:type,currency:"USD",duration:1,duration_unit:"t",underlying_symbol:document.getElement
