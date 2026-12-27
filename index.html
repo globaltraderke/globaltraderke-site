@@ -292,3 +292,6 @@ setInterval(()=>{
 if(window.ws&&ws.readyState===1)ws.send(JSON.stringify({ping:1}));
 },20000);
 </script>
+<script>
+setInterval(()=>{try{if(ws&&ws.readyState===1)ws.send(JSON.stringify({ping:1}))}catch(e){}},15000);
+</script>
