@@ -223,4 +223,20 @@ renderDigits();
 };
 }};
 </script>
-                                                                                                               </script>
+ <script>
+const oldConnect4=connect;
+connect=async function(){
+await oldConnect4();
+if(ws){
+const sock=ws;
+const ping=setInterval(()=>{
+if(sock.readyState===1)sock.send(JSON.stringify({ping:1}));
+},25000);
+sock.onclose=function(){
+clearInterval(ping);
+if(ws===sock&&current){
+document.getElementById("price").textContent="Reconnecting...";
+setTimeout(connect,3000);
+}};
+}};
+ </script>                                                                                                              </script>
