@@ -147,3 +147,58 @@ if(dBotProfit<=-Number(document.getElementById("dSl").value)){stopDBot("Stop los
 dTimer=setTimeout(()=>buyDigit(document.getElementById("dType").value,dBotStake),2000);return}
 oldAfterTrade(profit)};
 </script>
+<script>
+let digits=[];
+const ac=document.createElement("div");ac.className="card";ac.style.display="none";
+ac.innerHTML=`<div class="big">📊 Digit Analysis</div>
+<div id="dcount">Collecting ticks: 0/100</div><div id="dbars"></div>
+<div id="dsuggest">Wait for ticks...</div>
+<button class="start" onclick="digits=[];renderDigits()">↺ RESET</button>`;
+document.body.insertBefore(ac,document.getElementById("botcard"));
+setInterval(()=>{if(current)ac.style.display="block"},1000);
+function renderDigits(){
+document.getElementById("dcount").textContent="Collecting ticks: "+digits.length+"/100";
+let counts=Array(10).fill(0);digits.forEach(d=>counts[d]++);
+let max=Math.max(...counts),min=Math.min(...counts);
+document.getElementById("dbars").innerHTML=counts.map((c,i)=>{
+let p=digits.length?(c/digits.length*100).toFixed(1):0;
+let col=c===max?"#22c55e":c===min?"#ef4444":"#38bdf8";
+return `<div style="display:flex;align-items:center;gap:8px;margin:4px 0">
+<b style="width:15px">${i}</b>
+<div style="flex:1;background:#0f172a;border-radius:6px"><div style="width:${p*4}%;max-width:100%;background:${col};height:16px;border-radius:6px"></div></div>
+<span style="width:75px">${p}% (${c})</span></div>`}).join("");
+if(digits.length>=20){
+let even=digits.filter(d=>d%2===0).length/digits.length*100;
+let over5=digits.filter(d=>d>5).length/digits.length*100;
+let under4=digits.filter(d=>d<4).length/digits.length*100;
+document.getElementById("dsuggest").innerHTML=
+`EVEN ${even.toFixed(1)}% | ODD ${(100-even).toFixed(1)}%<br>`+
+`OVER 5: ${over5.toFixed(1)}% | UNDER 4: ${under4.toFixed(1)}%<br>`+
+`<b>Hot: ${even>=50?"EVEN":"ODD"}</b> | Cold digit: ${counts.indexOf(min)} | Hot digit: ${counts.indexOf(max)}`;
+}}
+renderDigits();
+  </script>
+<script>
+const oldConnect2=connect;
+connect=async function(){
+await oldConnect2();
+if(ws){
+const oldMsg=ws.onmessage;
+ws.onmessage=e=>{
+oldMsg(e);
+try{
+let m=JSON.parse(e.data);
+if(m.tick){
+let s=String(m.tick.quote);
+let d=Number(s[s.length-1]);
+if(!isNaN(d)){
+digits.push(d);
+if(digits.length>100)digits.shift();
+renderDigits();
+}}
+}catch(x){}
+};
+}};
+</script>
+
+                                                                                                               </script>
