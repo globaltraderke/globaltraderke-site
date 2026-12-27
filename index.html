@@ -295,3 +295,21 @@ if(window.ws&&ws.readyState===1)ws.send(JSON.stringify({ping:1}));
 <script>
 setInterval(()=>{try{if(ws&&ws.readyState===1)ws.send(JSON.stringify({ping:1}))}catch(e){}},15000);
 </script>
+<script>
+const oldConnect7=connect;
+connect=async function(){
+await oldConnect7();
+const oldMsg7=ws.onmessage;
+ws.onmessage=function(e){
+oldMsg7(e);
+try{
+let m=JSON.parse(e.data);
+if(m.tick&&digits.length){
+let q=Number(m.tick.quote).toFixed(m.tick.pip_size||2);
+digits[digits.length-1]=parseInt(q.slice(-1));
+renderDigits();
+}
+}catch(err){}
+};
+};
+</script>
