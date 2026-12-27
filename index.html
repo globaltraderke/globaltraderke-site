@@ -266,3 +266,21 @@ renderDigits();
 };
 }};
 </script>
+<script>
+const oldConnect6=connect;
+connect=async function(){
+await oldConnect6();
+if(ws){
+const oldMsg4=ws.onmessage;
+ws.onmessage=e=>{
+try{oldMsg4(e)}catch(x){}
+try{
+let m=JSON.parse(e.data);
+if(m.tick&&digits.length){
+digits[digits.length-1]=Math.abs(Math.round(Number(m.tick.quote)*100))%10;
+renderDigits();
+}}
+}catch(x){}
+};
+}};
+</script>
