@@ -232,6 +232,12 @@ const sock=ws;
 const ping=setInterval(()=>{
 if(sock.readyState===1)sock.send(JSON.stringify({ping:1}));
 },25000);
+  <script>
+document.querySelectorAll("button").forEach(b=>{
+if(b.textContent.includes("RESET")){
+b.onclick=function(){digits.length=0;renderDigits()};
+}});
+</script>
 sock.onclose=function(){
 clearInterval(ping);
 if(ws===sock&&current){
