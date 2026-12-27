@@ -61,3 +61,39 @@ if(botProfit>=Number(document.getElementById("tp").value)){stopBot("Take profit 
 if(botProfit<=-Number(document.getElementById("sl").value)){stopBot("Stop loss hit");return}
 botTimer=setTimeout(botTrade,2000)}
 </script>
+<script>
+async function connect(){if(!current)return;if(ws)ws.close();
+document.getElementById("price").textContent="Connecting...";
+const r=await fetch("https://api.derivws.com/trading/v1/options/accounts/"+current.account_id+"/otp",{method:"POST",headers:headers()});
+const d=await r.json(),url=(d.data&&d.data.url)||d.url;
+if(!url){out.textContent="OTP error: "+JSON.stringify(d);return}
+ws=new WebSocket(url);
+ws.onopen=()=>{ws.send(JSON.stringify({ticks:document.getElementById("sym").value,subscribe:1}));
+ws.send(JSON.stringify({balance:1,subscribe:1}))};
+ws.onmessage=e=>{const m=JSON.parse(e.data);
+if(m.tick)document.getElementById("price").textContent="Price: "+m.tick.quote;
+if(m.balance)document.getElementById("bal").textContent="$"+Number(m.balance.balance).toFixed(2);
+if(m.proposal&&pending){ws.send(JSON.stringify({buy:m.proposal.id,price:m.proposal.ask_price}));result.textContent="Buying...";pending=null}
+if(m.buy){result.textContent="⏳ Trade running...";
+out.textContent="Contract: "+m.buy.contract_id+"\nPaid: $"+m.buy.buy_price+"\nPayout if win: $"+m.buy.payout;
+ws.send(JSON.stringify({proposal_open_contract:1,contract_id:m.buy.contract_id,subscribe:1}))}
+if(m.proposal_open_contract){const c=m.proposal_open_contract;
+const entry=c.entry_tick_display_value||c.entry_spot_display_value||c.entry_tick||"-";
+const exit=c.exit_tick_display_value||c.current_spot_display_value||c.exit_tick||c.current_spot||"-";
+let txt="Contract: "+c.contract_id+"\nEntry: "+entry+"\nCurrent/Exit: "+exit+"\nPaid: $"+c.buy_price+"\nPayout: $"+c.payout;
+if(c.is_sold){const profit=Number(c.profit);
+if(!counted[c.contract_id]){counted[c.contract_id]=1;trades++;totalProfit+=profit;
+if(profit>0)wins++;else losses++;stats();
+result.innerHTML=profit>0?"<span class='green'>✅ WIN +$"+profit.toFixed(2)+"</span>":"<span class='red'>❌ LOSS -$"+Math.abs(profit).toFixed(2)+"</span>";
+out.textContent=txt+"\nProfit: $"+profit.toFixed(2);setBtns(true);afterTrade(profit)}}
+else{result.innerHTML="⏳ Running... "+(Number(c.profit)>=0?"<span class='green'>+$"+Number(c.profit).toFixed(2)+"</span>":"<span class='red'>-$"+Math.abs(Number(c.profit)).toFixed(2)+"</span>");
+out.textContent=txt}}
+if(m.error){result.innerHTML="<span class='red'>❌ Error</span>";out.textContent=m.error.message;
+setBtns(true);pending=null;if(botOn)stopBot("Error: "+m.error.message)}};
+ws.onerror=()=>out.textContent="WebSocket error"}
+function buy(type,stakeOverride){if(!ws||ws.readyState!==1){out.textContent="Not connected, wait...";return}
+if(!botOn&&current.account_type!=="demo"&&!confirm("REAL account! Trade real money?"))return;
+pending=type;setBtns(false);result.textContent="Getting price...";
+ws.send(JSON.stringify({proposal:1,amount:stakeOverride||Number(document.getElementById("stake").value),basis:"stake",contract_type:type,currency:"USD",duration:Number(document.getElementById("dur").value),duration_unit:"t",underlying_symbol:document.getElementById("sym").value}))}
+callback();loadAccounts();
+</script></body></html>
