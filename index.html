@@ -245,4 +245,24 @@ document.getElementById("price").textContent="Reconnecting...";
 setTimeout(connect,3000);
 }};
 }};
- </script>                                                                                                              </script>
+ </script>         
+</script>
+<script>
+const oldConnect5=connect;
+connect=async function(){
+await oldConnect5();
+if(ws){
+const oldMsg3=ws.onmessage;
+ws.onmessage=e=>{
+oldMsg3(e);
+try{
+let m=JSON.parse(e.data);
+if(m.tick&&digits.length){
+let d=Math.abs(Math.round(Number(m.tick.quote)*100))%10;
+digits[digits.length-1]=d;
+renderDigits();
+}}
+}catch(x){}
+};
+}};
+</script>
