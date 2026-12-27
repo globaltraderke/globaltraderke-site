@@ -1,28 +1,46 @@
-<!DOCTYPE html>
-<html lang="en"><head><meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Global Trader KE</title>
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GlobalTrader KE</title>
 <style>
-body{font-family:Arial;background:#0b1220;color:#fff;text-align:center;padding:30px}
-button{background:#ff444f;color:#fff;border:0;padding:16px 28px;border-radius:10px;font-size:18px}
-.card{background:#16213a;padding:20px;border-radius:14px;margin:20px auto;max-width:520px;text-align:left;word-break:break-word}
-.green{color:#2ecc71}
+body{font-family:Arial;background:#0b1220;color:#fff;margin:0;padding:16px}
+.card{background:#16213a;padding:16px;border-radius:14px;margin:12px 0}
+button{width:100%;padding:15px;border:0;border-radius:10px;font-size:17px;font-weight:bold;margin:6px 0}
+.login{background:#ff444f;color:#fff}.rise{background:#00a86b;color:#fff}.fall{background:#d32f2f;color:#fff}
+select,input{width:100%;padding:13px;font-size:16px;border-radius:9px;border:0;margin:6px 0;box-sizing:border-box}
+.green{color:#2ee66b}.big{font-size:28px;font-weight:bold}pre{white-space:pre-wrap;word-break:break-word}
 </style></head><body>
-<h1>Global Trader <span class="green">KE</span></h1>
-<p>Trade Deriv markets</p>
-<button onclick="login()">Login with Deriv</button>
-<div id="out" class="card">Not logged in</div>
+<h2>GlobalTrader KE</h2>
+<button class="login" onclick="login()">Login with Deriv</button>
+<div class="card" id="dash" style="display:none">
+<div>Account</div><select id="acc" onchange="pick()"></select>
+<div class="big" id="bal">-</div><div id="accid"></div>
+</div>
+<div class="card" id="trade" style="display:none">
+<div>Market</div>
+<select id="sym" onchange="connect()">
+<option value="R_100">Volatility 100</option>
+<option value="R_75">Volatility 75</option>
+<option value="R_50">Volatility 50</option>
+<option value="R_25">Volatility 25</option>
+<option value="R_10">Volatility 10</option>
+</select>
+<div class="big" id="price">Price: -</div>
+<div>Stake USD</div><input id="stake" type="number" value="1" min="0.35" step="0.01">
+<div>Duration (ticks)</div><input id="dur" type="number" value="5" min="1">
+<button class="rise" onclick="buy('CALL')">▲ RISE</button>
+<button class="fall" onclick="buy('PUT')">▼ FALL</button>
+</div>
+<div class="card"><pre id="out">Not logged in</pre></div>
 <script>
-const CLIENT_ID="35lXiSuMw5R6IVRif9Ixt"
+const CLIENT_ID="35lXiSuMw5R6IVRif9Ixt";
 const REDIRECT="https://globaltraderke.github.io/globaltraderke-site/";
 const out=document.getElementById("out");
-function rand(n){const c="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";let s="";crypto.getRandomValues(new Uint8Array(n)).forEach(x=>s+=c[x%c.length]);return s}
+let accounts=[],current=null,ws=null,pending=null;
+function rnd(n){let a=new Uint8Array(n);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"")}
 async function login(){
- const verifier=rand(64),state=rand(32);
- sessionStorage.setItem("verifier",verifier);
- sessionStorage.setItem("state",state);
+ const verifier=rnd(48),state=rnd(16);
+ sessionStorage.setItem("verifier",verifier);sessionStorage.setItem("state",state);
  const hash=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(verifier));
- const challenge=btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+ const challenge=btoa(String.fromCharCode(...new Uint8Array(hash))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
  const u=new URL("https://auth.deriv.com/oauth2/auth");
  u.searchParams.set("response_type","code");
  u.searchParams.set("client_id",CLIENT_ID);
@@ -35,9 +53,9 @@ async function login(){
 }
 async function callback(){
  const p=new URLSearchParams(location.search);
- if(p.get("error")){out.textContent="Login error: "+p.get("error");return}
- const code=p.get("code"); if(!code)return;
- if(p.get("state")!==sessionStorage.getItem("state")){out.textContent="State mismatch, try login again";return}
+ if(p.get("error")){out.textContent="Login error: "+p.get("error_description");return}
+ const code=p.get("code");if(!code)return;
+ if(p.get("state")!==sessionStorage.getItem("state")){out.textContent="State mismatch";return}
  out.textContent="Logging in...";
  const r=await fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code:code,redirect_uri:REDIRECT,code_verifier:sessionStorage.getItem("verifier")})});
  const t=await r.json();
@@ -46,11 +64,53 @@ async function callback(){
  history.replaceState({},"",REDIRECT);
  loadAccounts();
 }
+function headers(){return {"Authorization":"Bearer "+sessionStorage.getItem("token"),"Deriv-App-ID":CLIENT_ID}}
 async function loadAccounts(){
- const token=sessionStorage.getItem("token"); if(!token)return;
- const r=await fetch("https://api.derivws.com/trading/v1/options/accounts",{headers:{Authorization:"Bearer "+token}});
+ if(!sessionStorage.getItem("token"))return;
+ const r=await fetch("https://api.derivws.com/trading/v1/options/accounts",{headers:headers()});
  const d=await r.json();
- out.innerHTML="<b class='green'>Logged in ✅</b><pre>"+JSON.stringify(d,null,2)+"</pre>";
+ accounts=d.data||d.accounts||[];
+ if(!accounts.length){out.textContent=JSON.stringify(d,null,2);return}
+ const sel=document.getElementById("acc");sel.innerHTML="";
+ accounts.forEach((a,i)=>{let o=document.createElement("option");o.value=i;o.textContent=a.account_type.toUpperCase()+" - "+a.account_id;sel.appendChild(o)});
+ let di=accounts.findIndex(a=>a.account_type==="demo");
+ sel.value=di>=0?di:0;
+ document.getElementById("dash").style.display="block";
+ document.getElementById("trade").style.display="block";
+ out.innerHTML="<b class='green'>Logged in ✅ Demo selected first for safety</b>";
+ pick();
 }
-callback(); loadAccounts();
+function pick(){
+ current=accounts[document.getElementById("acc").value];
+ document.getElementById("bal").textContent="$"+Number(current.balance).toFixed(2);
+ document.getElementById("accid").textContent=current.account_id+" ("+current.account_type+")";
+ connect();
+}
+async function connect(){
+ if(!current)return;
+ if(ws)ws.close();
+ document.getElementById("price").textContent="Connecting...";
+ const r=await fetch("https://api.derivws.com/trading/v1/options/accounts/"+current.account_id+"/otp",{method:"POST",headers:headers()});
+ const d=await r.json();
+ const url=(d.data&&d.data.url)||d.url;
+ if(!url){out.textContent="OTP error: "+JSON.stringify(d);return}
+ ws=new WebSocket(url);
+ ws.onopen=()=>{ws.send(JSON.stringify({ticks:document.getElementById("sym").value,subscribe:1}));ws.send(JSON.stringify({balance:1,subscribe:1}))};
+ ws.onmessage=e=>{
+  const m=JSON.parse(e.data);
+  if(m.tick)document.getElementById("price").textContent="Price: "+m.tick.quote;
+  if(m.balance)document.getElementById("bal").textContent="$"+Number(m.balance.balance).toFixed(2);
+  if(m.proposal&&pending){ws.send(JSON.stringify({buy:m.proposal.id,price:m.proposal.ask_price}));out.textContent="Buying...";pending=null}
+  if(m.buy)out.textContent="✅ Trade bought!\nContract: "+m.buy.contract_id+"\nPaid: $"+m.buy.buy_price+"\nPayout: $"+m.buy.payout;
+  if(m.error)out.textContent="❌ "+m.error.message;
+ };
+ ws.onerror=()=>out.textContent="WebSocket error";
+}
+function buy(type){
+ if(!ws||ws.readyState!==1){out.textContent="Not connected, wait...";return}
+ if(current.account_type!=="demo"&&!confirm("REAL account! Trade real money?"))return;
+ pending=type;out.textContent="Getting price...";
+ ws.send(JSON.stringify({proposal:1,amount:Number(document.getElementById("stake").value),basis:"stake",contract_type:type,currency:"USD",duration:Number(document.getElementById("dur").value),duration_unit:"t",underlying_symbol:document.getElementById("sym").value}));
+}
+callback();loadAccounts();
 </script></body></html>
