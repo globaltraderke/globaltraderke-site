@@ -1,37 +1,21 @@
-<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GlobalTrader KE</title>
-<style>
-body{font-family:Arial;background:#0b1220;color:#fff;margin:0;padding:16px}
-.card{background:#16213a;padding:16px;border-radius:14px;margin:12px 0}
-button{width:100%;padding:15px;border:0;border-radius:10px;font-size:17px;font-weight:bold;margin:6px 0}
-.login{background:#ff444f;color:#fff}.rise{background:#00a86b;color:#fff}.fall{background:#d32f2f;color:#fff}
-.start{background:#2962ff;color:#fff}.stop{background:#ff9100;color:#000}
-button:disabled{opacity:.45}
-select,input{width:100%;padding:13px;font-size:16px;border-radius:9px;border:0;margin:6px 0;box-sizing:border-box}
-.green{color:#2ee66b}.red{color:#ff5252}.big{font-size:28px;font-weight:bold}pre{white-space:pre-wrap;word-break:break-word}
-</style></head><body>
-<h2>GlobalTrader KE</h2>
-<button class="login" onclick="login()">Login with Deriv</button>
-<div class="card" id="dash" style="display:none">
-<div>Account</div><select id="acc" onchange="pick()"></select>
-<div class="big" id="bal">-</div><div id="accid"></div>
-<div id="stats">Trades: 0 | Wins: 0 | Losses: 0 | Profit: $0.00</div>
-</div>
-<div class="card" id="trade" style="display:none">
-<div>Market</div>
-<select id="sym" onchange="connect()">
-<option value="R_100">Volatility 100</option><option value="R_75">Volatility 75</option>
-<option value="R_50">Volatility 50</option><option value="R_25">Volatility 25</option>
-<option value="R_10">Volatility 10</option></select>
-<div class="big" id="price">Price: -</div>
-<div>Stake USD</div><input id="stake" type="number" value="1" min="0.35" step="0.01">
-<div>Duration (ticks)</div><input id="dur" type="number" value="5" min="1">
-<button class="rise" id="btnRise" onclick="buy('CALL')">▲ RISE</button>
-<button class="fall" id="btnFall" onclick="buy('PUT')">▼ FALL</button>
-</div>
-<div class="card" id="botcard" style="display:none">
-<div class="big">🤖 Auto Bot</div>
-<div>Bot direction</div>
-<select id="botDir"><option value="CALL">Always RISE</option><option value="PUT">Always FALL</option><option value="ALT">Alternate Rise/Fall</option></select>
-<div>Martingale multiplier (1 = off, 2 = double after loss)</div>
-<input id="marti" type="number" value="1
+<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>GlobalTrader KE</title>
+<style>body{font-family:Arial;background:#0b1220;color:#fff;margin:0;padding:16px}.card{background:#16213a;padding:16px;border-radius:14px;margin:12px 0}button{width:100%;padding:15px;border:0;border-radius:10px;font-size:17px;font-weight:bold;margin:6px 0}.login{background:#ff444f;color:#fff}.rise{background:#00a86b;color:#fff}.fall{background:#d32f2f;color:#fff}.start{background:#2962ff;color:#fff}.stop{background:#ff9100}button:disabled{opacity:.45}select,input{width:100%;padding:13px;font-size:16px;border-radius:9px;border:0;margin:6px 0;box-sizing:border-box}.green{color:#2ee66b}.red{color:#ff5252}.big{font-size:26px;font-weight:bold}pre{white-space:pre-wrap}</style></head><body>
+<h2>GlobalTrader KE</h2><button class="login" onclick="login()">Login with Deriv</button>
+<div class="card" id="dash" style="display:none">Account<select id="acc" onchange="pick()"></select><div class="big" id="bal">-</div><div id="accid"></div><div id="stats">Trades: 0 | Wins: 0 | Losses: 0 | Profit: $0.00</div></div>
+<div class="card" id="trade" style="display:none">Market<select id="sym" onchange="connect()"><option value="R_100">Volatility 100</option><option value="R_75">Volatility 75</option><option value="R_50">Volatility 50</option><option value="R_25">Volatility 25</option><option value="R_10">Volatility 10</option></select><div class="big" id="price">Price: -</div>Stake USD<input id="stake" type="number" value="1" step="0.01">Duration ticks<input id="dur" type="number" value="5"><button class="rise" id="btnRise" onclick="buy('CALL')">▲ RISE</button><button class="fall" id="btnFall" onclick="buy('PUT')">▼ FALL</button></div>
+<div class="card" id="botcard" style="display:none"><div class="big">🤖 Auto Bot</div>Direction<select id="botDir"><option value="CALL">Always RISE</option><option value="PUT">Always FALL</option><option value="ALT">Alternate</option></select>Martingale (1=off)<input id="marti" type="number" value="1" step="0.1">Max trades<input id="maxTrades" type="number" value="10">Take profit $<input id="tp" type="number" value="5">Stop loss $<input id="sl" type="number" value="5"><button class="start" id="btnStart" onclick="startBot()">▶ START BOT</button><button class="stop" id="btnStop" onclick="stopBot('Stopped by you')" disabled>■ STOP BOT</button><div id="botStatus">Bot: OFF</div></div>
+<div class="card"><div class="big" id="result">No trade yet</div><pre id="out">Not logged in</pre></div>
+<script>
+const CLIENT_ID="35lXiSuMw5R6IVRif9Ixt",REDIRECT="https://globaltraderke.github.io/globaltraderke-site/";
+const out=document.getElementById("out"),result=document.getElementById("result");
+let accounts=[],current=null,ws=null,pending=null,trades=0,wins=0,losses=0,totalProfit=0,counted={};
+let botOn=false,botTrades=0,botProfit=0,botStake=1,lastDir="PUT",botTimer=null;
+function rnd(n){let a=new Uint8Array(n);crypto.getRandomValues(a);return btoa(String.fromCharCode(...a)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"")}
+async function login(){const v=rnd(48),s=rnd(16);sessionStorage.setItem("verifier",v);sessionStorage.setItem("state",s);
+const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));
+const c=btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=/g,"");
+const u=new URL("https://auth.deriv.com/oauth2/auth");u.searchParams.set("response_type","code");
+u.searchParams.set("client_id",CLIENT_ID);u.searchParams.set("redirect_uri",REDIRECT);
+u.searchParams.set("scope","trade account_manage");u.searchParams.set("state",s);
+u.searchParams.set("code_challenge",c);u.searchParams.set("code_challenge_method","S256");location.href=u}
+</script>
