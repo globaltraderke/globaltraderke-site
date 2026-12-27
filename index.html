@@ -19,3 +19,45 @@ u.searchParams.set("client_id",CLIENT_ID);u.searchParams.set("redirect_uri",REDI
 u.searchParams.set("scope","trade account_manage");u.searchParams.set("state",s);
 u.searchParams.set("code_challenge",c);u.searchParams.set("code_challenge_method","S256");location.href=u}
 </script>
+<script>
+async function callback(){const p=new URLSearchParams(location.search);
+if(p.get("error")){out.textContent="Login error: "+p.get("error_description");return}
+const code=p.get("code");if(!code)return;
+if(p.get("state")!==sessionStorage.getItem("state")){out.textContent="State mismatch";return}
+out.textContent="Logging in...";
+const r=await fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:CLIENT_ID,code:code,redirect_uri:REDIRECT,code_verifier:sessionStorage.getItem("verifier")})});
+const t=await r.json();if(!t.access_token){out.textContent="Token error: "+JSON.stringify(t);return}
+sessionStorage.setItem("token",t.access_token);history.replaceState({},"",REDIRECT);loadAccounts()}
+function headers(){return{"Authorization":"Bearer "+sessionStorage.getItem("token"),"Deriv-App-ID":CLIENT_ID}}
+async function loadAccounts(){if(!sessionStorage.getItem("token"))return;
+const r=await fetch("https://api.derivws.com/trading/v1/options/accounts",{headers:headers()});
+const d=await r.json();accounts=d.data||d.accounts||[];
+if(!accounts.length){out.textContent=JSON.stringify(d,null,2);return}
+const sel=document.getElementById("acc");sel.innerHTML="";
+accounts.forEach((a,i)=>{let o=document.createElement("option");o.value=i;o.textContent=a.account_type.toUpperCase()+" - "+a.account_id;sel.appendChild(o)});
+let di=accounts.findIndex(a=>a.account_type==="demo");sel.value=di>=0?di:0;
+document.getElementById("dash").style.display="block";document.getElementById("trade").style.display="block";
+document.getElementById("botcard").style.display="block";
+out.innerHTML="<b class='green'>Logged in ✅ Demo first</b>";pick()}
+function pick(){current=accounts[document.getElementById("acc").value];
+document.getElementById("bal").textContent="$"+Number(current.balance).toFixed(2);
+document.getElementById("accid").textContent=current.account_id+" ("+current.account_type+")";connect()}
+function setBtns(on){document.getElementById("btnRise").disabled=!on;document.getElementById("btnFall").disabled=!on}
+function stats(){document.getElementById("stats").textContent="Trades: "+trades+" | Wins: "+wins+" | Losses: "+losses+" | Profit: $"+totalProfit.toFixed(2)}
+function botMsg(){document.getElementById("botStatus").textContent="Bot: "+(botOn?"RUNNING":"OFF")+" | Trades: "+botTrades+" | Profit: $"+botProfit.toFixed(2)+" | Next stake: $"+botStake.toFixed(2)}
+function startBot(){if(current.account_type!=="demo"&&!confirm("REAL account! Bot trades real money?"))return;
+botOn=true;botTrades=0;botProfit=0;botStake=Number(document.getElementById("stake").value);
+document.getElementById("btnStart").disabled=true;document.getElementById("btnStop").disabled=false;botMsg();botTrade()}
+function stopBot(reason){botOn=false;clearTimeout(botTimer);
+document.getElementById("btnStart").disabled=false;document.getElementById("btnStop").disabled=true;
+document.getElementById("botStatus").textContent="Bot: OFF - "+reason+" | Trades: "+botTrades+" | Profit: $"+botProfit.toFixed(2)}
+function botTrade(){if(!botOn)return;let dir=document.getElementById("botDir").value;
+if(dir==="ALT")dir=lastDir==="CALL"?"PUT":"CALL";lastDir=dir;buy(dir,botStake)}
+function afterTrade(profit){if(!botOn)return;botTrades++;botProfit+=profit;
+const base=Number(document.getElementById("stake").value),marti=Number(document.getElementById("marti").value);
+botStake=profit>0?base:Math.round(botStake*marti*100)/100;botMsg();
+if(botTrades>=Number(document.getElementById("maxTrades").value)){stopBot("Max trades reached");return}
+if(botProfit>=Number(document.getElementById("tp").value)){stopBot("Take profit 🎉");return}
+if(botProfit<=-Number(document.getElementById("sl").value)){stopBot("Stop loss hit");return}
+botTimer=setTimeout(botTrade,2000)}
+</script>
