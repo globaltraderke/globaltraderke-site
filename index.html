@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Global Trader KE</title>
+<style>
+body{margin:0;font-family:Arial;background:#0b1220;color:#fff;text-align:center;padding:24px}
+h1{color:#00e676}.card{background:#16213a;border-radius:16px;padding:20px;margin:16px auto;max-width:420px}
+button{background:#ff444f;color:#fff;border:0;padding:15px 22px;border-radius:12px;font-size:17px;font-weight:bold;width:100%}
+input,select{width:90%;padding:12px;margin:8px;border-radius:10px;border:0;font-size:16px}
+small{color:#aab}
+</style></head><body>
+<h1>Global Trader KE</h1>
+<p>Over / Under Bots for Deriv</p>
+<div class="card">
+<p id="status">Not connected</p>
+<button onclick="login()">Login with Deriv</button>
+</div>
+<div class="card">
+<h3>Over 2 / Under 7 Bot</h3>
+<select id="type"><option value="DIGITOVER">Over 2</option><option value="DIGITUNDER">Under 7</option></select>
+<input id="stake" type="number" value="0.35" step="0.01" min="0.35">
+<button onclick="alert('Login first. Bot trading activates after account connection test.')">Run Bot</button>
+<p><small>Test on demo first. Trading is risky, no bot guarantees profit.</small></p>
+</div>
+<script>
+const APP_ID="35lXiSuMw5R6IVRif9Ixt";
+function b64u(a){return btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+async function login(){
+ const v=b64u(crypto.getRandomValues(new Uint8Array(32)));
+ const c=b64u(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v)));
+ const s=b64u(crypto.getRandomValues(new Uint8Array(16)));
+ sessionStorage.setItem("verifier",v);sessionStorage.setItem("state",s);
+ const u=new URL("https://auth.deriv.com/oauth2/auth");
+ u.search=new URLSearchParams({response_type:"code",client_id:APP_ID,redirect_uri:location.origin,scope:"trade account_manage",state:s,code_challenge:c,code_challenge_method:"S256"});
+ location.href=u;
+}
+(async()=>{
+ const p=new URLSearchParams(location.search);
+ if(p.get("code")){
+  document.getElementById("status").textContent="Connecting to Deriv...";
+  const r=await fetch("https://auth.deriv.com/oauth2/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",client_id:APP_ID,code:p.get("code"),code_verifier:sessionStorage.getItem("verifier")||"",redirect_uri:location.origin})});
+  const d=await r.json();
+  if(d.access_token){sessionStorage.setItem("token",d.access_token);document.getElementById("status").textContent="Connected to Deriv ✅";history.replaceState({},"",location.pathname);}
+  else document.getElementById("status").textContent="Login error: "+JSON.stringify(d);
+ }
+})();
+</script></body></html>
