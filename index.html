@@ -200,5 +200,27 @@ renderDigits();
 };
 }};
 </script>
-
+<script>
+const realPush=digits.push.bind(digits);
+digits.push=function(){return digits.length};
+const oldConnect3=connect;
+connect=async function(){
+await oldConnect3();
+if(ws){
+const oldMsg2=ws.onmessage;
+ws.onmessage=e=>{
+oldMsg2(e);
+try{
+let m=JSON.parse(e.data);
+if(m.tick){
+let s=Number(m.tick.quote).toFixed(m.tick.pip_size||2);
+let d=Number(s[s.length-1]);
+realPush(d);
+if(digits.length>100)digits.shift();
+renderDigits();
+}}
+}catch(x){}
+};
+}};
+</script>
                                                                                                                </script>
