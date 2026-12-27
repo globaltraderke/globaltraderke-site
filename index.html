@@ -284,3 +284,11 @@ renderDigits();
 };
 }};
 </script>
+<script>
+document.addEventListener("click",()=>{
+if(navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{});
+});
+setInterval(()=>{
+if(window.ws&&ws.readyState===1)ws.send(JSON.stringify({ping:1}));
+},20000);
+</script>
